@@ -4,6 +4,8 @@ namespace LS2.Core;
 
 public enum ParameterType { String, Int }
 
+public readonly record struct Placeholder(int Start, int Length, string Name, ParameterType Type);
+
 public static partial class Parameters
 {
     [GeneratedRegex(@"^\{(?<name>[\p{L}_][\p{L}\p{Nd}_]*)(?::(?<type>string|int))?\}$")]
@@ -12,6 +14,17 @@ public static partial class Parameters
     public static IReadOnlyDictionary<string, ParameterType> Parse(string key, string text)
     {
         var types = new Dictionary<string, ParameterType>(StringComparer.Ordinal);
+        foreach (var part in Scan(key, text))
+        {
+            if (types.TryGetValue(part.Name, out var previous) && previous != part.Type)
+                throw new FormatException($"{key}: conflicting parameter types for '{part.Name}' at '{text.Substring(part.Start, part.Length)}'.");
+            types[part.Name] = part.Type;
+        }
+        return types.AsReadOnly();
+    }
+
+    public static IEnumerable<Placeholder> Scan(string key, string text)
+    {
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] is not ('{' or '}')) continue;
@@ -32,11 +45,8 @@ public static partial class Parameters
 
             string name = match.Groups["name"].Value;
             var type = match.Groups["type"].Value == "int" ? ParameterType.Int : ParameterType.String;
-            if (types.TryGetValue(name, out var previous) && previous != type)
-                throw new FormatException($"{key}: conflicting parameter types for '{name}' at '{token}'.");
-            types[name] = type;
+            yield return new Placeholder(i, token.Length, name, type);
             i = end;
         }
-        return types.AsReadOnly();
     }
 }

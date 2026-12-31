@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LS2.Core/LS2.Core.csproj" />
+    <None Update="LS2.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,28 @@
+<Project>
+  <PropertyGroup>
+    <!-- A catalogue is one literal filename, even if it contains an MSBuild list separator. -->
+    <_LS2Input>$([MSBuild]::Escape('$(LS2Catalogue)'))</_LS2Input>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_LS2Input)' != ''">
+    <Watch Include="$(_LS2Input)" />
+    <UpToDateCheckInput Include="$(_LS2Input)" />
+    <CustomAdditionalCompileInputs Include="$(_LS2Input)" />
+  </ItemGroup>
+
+  <Target Name="GenerateLS2Strings" BeforeTargets="CoreCompile">
+    <Error Condition="'$(_LS2Input)' == ''" Text="Set LS2Catalogue to the path of your LS2 JSON catalogue before importing LS2.targets." />
+    <PropertyGroup>
+      <_LS2Source>$([MSBuild]::Escape('$(IntermediateOutputPath)Ls.g.cs'))</_LS2Source>
+      <_LS2Tool>$([MSBuild]::Escape('$(MSBuildThisFileDirectory)LS2.Cli.dll'))</_LS2Tool>
+      <!-- Keep paths out of the command text so the shell cannot reinterpret their contents. -->
+      <_LS2Command>dotnet "$LS2_TOOL" generate "$LS2_INPUT" --output "$LS2_OUTPUT"</_LS2Command>
+      <_LS2Command Condition="'$(OS)' == 'Windows_NT'">dotnet "%LS2_TOOL%" generate "%LS2_INPUT%" --output "%LS2_OUTPUT%"</_LS2Command>
+    </PropertyGroup>
+    <Exec Command="$(_LS2Command)"
+          EnvironmentVariables="LS2_TOOL=$(_LS2Tool);LS2_INPUT=$(_LS2Input);LS2_OUTPUT=$(_LS2Source)" />
+    <ItemGroup>
+      <Compile Include="$(_LS2Source)" />
+      <FileWrites Include="$(_LS2Source)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -13,6 +13,7 @@ With the .NET 10 SDK installed, run these commands from the repository root.
 ```sh
 dotnet test LS2.slnx
 dotnet run --project src/LS2.Cli -- validate examples/workshop.json
+dotnet run --project src/LS2.Cli -- generate examples/workshop.json --output obj/Ls.g.cs
 dotnet run --project src/LS2.Desktop -- examples/workshop.json
 ```
 
@@ -22,7 +23,7 @@ LS2 keeps a separate recovery draft in the user's local application data directo
 
 In a Git worktree, select **Changes only** to see new and modified wording since the last commit. Modified entries show the current and committed text side by side. An uncommitted catalogue shows every entry as new.
 
-The CLI currently validates a single catalogue. Code generation is still planned.
+The CLI can also [generate C# methods during a build](docs/code-generation.md). For example, `Ls.Inventory.Received(3, "iron")` returns `You have received 3 × iron.` The wording is compiled into the application.
 
 ## Technology stack
 

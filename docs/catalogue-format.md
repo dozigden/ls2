@@ -57,7 +57,9 @@ LS2 supports two parameter types. `{name}` defaults to `string` and is equivalen
 
 A parameter may appear more than once with the same type. Malformed placeholders, unsupported types, inline format specifiers and conflicting types for the same name are validation errors.
 
-The build tool reads the parameter names and types from the catalogue to generate a typed API such as `Ls.Inventory.Received(quantity, name)`. The editor and CLI share the validation rules in `LS2.Core`. Both report the affected key and placeholder, including for hand-edited JSON. The CLI fails the build on invalid input.
+Double a brace to display it literally. For example, `{{name}}` displays `{name}`, while `{{{name}}}` displays the supplied name inside braces.
+
+The [build tool](code-generation.md) generates a typed API such as `Ls.Inventory.Received(quantity, name)`. Parameters appear once each, in order of first appearance. The editor and CLI share the validation rules in `LS2.Core`. Both report the affected key and placeholder, including for hand-edited JSON. The CLI fails the build on invalid input.
 
 ## File layout
 
