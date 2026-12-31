@@ -1,0 +1,71 @@
+# Editing a catalogue
+
+The first version of LS2 lets authors edit the wording and description of existing strings. Identifiers and the group hierarchy are read-only. Developers and agents add, delete, rename and move strings and groups directly in the catalogue. LS2 picks up those changes while the file is open.
+
+## Saving
+
+**Ctrl+S** saves the entire catalogue back to the open file. LS2 has no Save As command. Mark unsaved changes with an asterisk in the window title and highlight changed entries and their parent groups.
+
+Before saving, [check for external changes](#external-changes) and stop if saving would overwrite unresolved work. Write the complete catalogue to a temporary file in the same directory, then replace the original atomically. If saving fails, keep the edits in memory and show the error. Mark the catalogue as saved only after the replacement succeeds.
+
+When closing a modified catalogue, offer **Save**, **Discard** and **Cancel**. Keep the catalogue open if the user cancels or saving fails.
+
+### Crash recovery
+
+Automatically keep a separate recovery copy of unsaved work. Recovery must leave the project file untouched. After an unexpected exit, offer to restore the draft and check for changes on disk before saving it. Clear the corresponding recovery copy after a successful save or explicit discard.
+
+## Undo and redo
+
+Keep one undo history across the open catalogue for the current session. **Ctrl+Z** undoes the last local operation. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. Navigate to the affected entry when applying either command.
+
+Group consecutive typing in the same field into a single operation. Saving preserves the history. Clear the modified indicator whenever the working copy matches the saved state.
+
+External changes never enter the local undo history. Undoing a local edit must preserve unrelated changes made on disk. Closing the catalogue ends its undo history. Crash recovery restores unsaved work without persisting the undo stack.
+
+## External changes
+
+Keep the catalogue open while another editor, an agent or Git changes the file. LS2 should pick up changes without silently discarding work on either side.
+
+Watch the catalogue path for writes, replacements, renames and deletions. Recheck the file when the application regains focus and immediately before saving, even if the watcher reported no changes. This covers tools that replace the entire file, including Git during a checkout or pull.
+
+### Merge by string identifier
+
+Compare three versions of each entry using its [full identifier](catalogue-format.md#groups-and-identifiers). **Original** is the last version shared by the editor and the file. **Yours** is the current working copy. **On disk** is the latest valid version read from the file.
+
+| Change since the original | Result |
+| --- | --- |
+| Only the file changed | Refresh the entry, add it or remove it from the tree as appropriate. |
+| Only you changed the entry | Keep your edit. |
+| You edited one entry and the file changed another | Keep both changes automatically. |
+| Both sides made the same edit | Accept it once without a conflict. |
+| Both sides changed the same entry differently | Flag a conflict. |
+| An entry you edited disappeared from disk | Flag a conflict and retain your draft for review. |
+
+Compare the wording and author-edited metadata. A difference in automatic timestamps alone does not make identical edits conflict.
+
+### Protect overlapping edits
+
+If edits overlap, identify the affected keys, keep the local draft available to copy and prevent an unsafe save. Leave conflict resolution to external tools. Recheck the catalogue when it changes and allow the author to reload the resolved file without silently discarding drafts.
+
+If a key disappears from disk, show the deletion explicitly and keep the draft available to copy before accepting the deletion. Do not recreate the key on save or undo. An external rename or move changes the identifier, so show the new key separately and leave the author in control of transferring any draft.
+
+### Preserve work during refresh
+
+If the file disappears temporarily or contains incomplete or invalid JSON, keep the last valid snapshot and all local edits. Retry the read. If the problem persists, show the error and protect the file from being overwritten. A missing file is not an empty catalogue.
+
+Preserve the selected entry, cursor position, expanded branches and undo history wherever possible. A refresh must not turn another writer’s changes into local edits.
+
+## Reviewing changes with Git
+
+Turn on **Changes only** to filter the tree and list to strings introduced or reworded during the current piece of work.
+
+On a story branch, use the common ancestor of the current branch and local `main` as the default baseline (`git merge-base HEAD main`). Compare the catalogue at that commit with the current working copy, including unsaved edits. This keeps a new string visible after the agent commits it and excludes unrelated changes made only on `main`.
+
+Compare entries by full identifier. Ignore JSON formatting, ordering and automatic timestamps.
+
+- **New** means the identifier is absent from the baseline. Show the current editable wording.
+- **Modified** means the wording differs from the baseline. Show the previous wording alongside the current editable text.
+
+If the wording returns to its baseline value, remove the entry from the filtered view. Keep the unsaved indicator independent of the Git comparison.
+
+Git access is read-only. Branch and worktree details provide context. Leave Git operations and conflict resolution to external tools.
