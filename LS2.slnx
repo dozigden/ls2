@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LS2.Cli/LS2.Cli.csproj" />
+    <Project Path="src/LS2.Core/LS2.Core.csproj" />
+    <Project Path="src/LS2.Desktop/LS2.Desktop.csproj" />
+    <Project Path="src/LS2.Git/LS2.Git.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LS2.Cli.Tests/LS2.Cli.Tests.csproj" />
+    <Project Path="tests/LS2.Core.Tests/LS2.Core.Tests.csproj" />
+    <Project Path="tests/LS2.Desktop.Tests/LS2.Desktop.Tests.csproj" />
+    <Project Path="tests/LS2.Git.Tests/LS2.Git.Tests.csproj" />
+  </Folder>
+</Solution>

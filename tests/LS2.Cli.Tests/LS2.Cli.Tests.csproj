@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/LS2.Cli/LS2.Cli.csproj" />
+  </ItemGroup>
+</Project>

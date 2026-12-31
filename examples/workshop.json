@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "language": "en-GB",
+  "strings": {
+    "wizard": {
+      "greeting": {
+        "text": "Ah, there you are. Welcome to my old tower. This wasn\u0027t where I planned you to work, but needs must.\n\nLet’s get you started…",
+        "updated": "2026-12-31T16:45:05.6618660Z"
+      },
+      "worker_lesson": {
+        "upside_down": {
+          "text": "Ah. I appear to have given you the plans upside down.",
+          "description": "After Mara installs her first apprentice backwards.",
+          "updated": "2026-12-31T14:32:00Z"
+        },
+        "try_again": {
+          "text": "There we are. This time, turn the apprentice’s inlet towards the miner.",
+          "updated": "2026-12-31T14:33:00Z"
+        }
+      }
+    },
+    "inventory": {
+      "received": {
+        "text": "You have received {quantity:int} × {name}.",
+        "description": "Shown when items enter the backpack.",
+        "updated": "2026-12-31T14:34:00Z"
+      },
+      "full": {
+        "text": "No room for **{name:string}**.",
+        "updated": "2026-12-31T14:35:00Z"
+      }
+    }
+  }
+}

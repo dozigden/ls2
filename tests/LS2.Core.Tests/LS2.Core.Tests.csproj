@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/LS2.Core/LS2.Core.csproj" />
+  </ItemGroup>
+</Project>

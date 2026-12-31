@@ -1,0 +1,295 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using LS2.Core;
+using LS2.Git;
+
+namespace LS2.Desktop;
+
+public sealed partial class Group(string name, string prefix) : ObservableObject
+{
+    public string Name { get; } = name;
+    public string Prefix { get; } = prefix;
+    public List<Group> Children { get; } = [];
+    public List<string> Keys { get; } = [];
+
+    [ObservableProperty] private bool isExpanded = true;
+    [ObservableProperty] private bool isDirty;
+}
+
+public sealed class StringRow(string code, string key, CatalogueBrowser browser) : ObservableObject
+{
+    public string Code { get; } = code;
+    public string Key { get; } = key;
+    private EditSession Session => browser.Session;
+    private Wording Value => Session.Get(Key);
+    public bool IsDirty => Session.Drafts.ContainsKey(Key);
+    private WordingChange? Change => browser.ChangeFor(Key);
+    public bool IsNew => Change?.IsNew == true;
+    public bool IsModified => Change?.IsNew == false;
+    public int EditorSpan => IsModified ? 1 : 2;
+    public string? PreviousText => Change?.PreviousText;
+    public string Preview => Text.ReplaceLineEndings(" ");
+    public string Timestamp => Session.File.Catalogue.Entries.TryGetValue(Key, out var entry)
+        ? entry.Updated.UtcDateTime.ToString("dd MMM yyyy, HH:mm 'UTC'") : "Deleted on disk";
+
+    public string Text
+    {
+        get => Value.Text;
+        set => browser.Edit(this, Value with { Text = value ?? "" });
+    }
+
+    public string? Description
+    {
+        get => Value.Description;
+        set => browser.Edit(this, Value with { Description = string.IsNullOrEmpty(value) ? null : value });
+    }
+
+    public void NotifyEdit()
+    {
+        OnPropertyChanged(nameof(Preview));
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(IsNew));
+        OnPropertyChanged(nameof(IsModified));
+        OnPropertyChanged(nameof(EditorSpan));
+        OnPropertyChanged(nameof(PreviousText));
+    }
+
+    public void Refresh()
+    {
+        NotifyEdit();
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(Timestamp));
+    }
+}
+
+public partial class CatalogueBrowser : ObservableObject
+{
+    private readonly Dictionary<string, Group> groupsByPrefix = [];
+    private HeadCatalogue? head;
+    private bool readingHead;
+    public bool CanCompare => head != null;
+    public bool NoChanges => ChangesOnly && Groups[0].Keys.Count == 0;
+    [ObservableProperty] private bool changesOnly;
+    [ObservableProperty] private string gitHint = "Checking for a Git repository…";
+    public EditSession Session { get; }
+    public string FileLabel => $"{Path.GetFileName(Session.File.Path)}   ·   {Session.File.Catalogue.Language}";
+    public string Title => $"{(Session.IsDirty ? "* " : "")}{Path.GetFileName(Session.File.Path)} — LS2";
+    public bool CanUndo => Session.CanUndo;
+    public bool CanRedo => Session.CanRedo;
+    public bool CanSave => Session.IsDirty && Problem == null;
+    public bool HasSelection => SelectedRow != null;
+    public bool HasProblem => Problem != null;
+    public string Status => Session.Drafts.Count switch
+    {
+        0 => "No unsaved changes",
+        1 => "1 unsaved entry",
+        var count => $"{count} unsaved entries"
+    };
+    public event Action? DraftsChanged;
+
+    [ObservableProperty] private IReadOnlyList<Group> groups = [];
+    [ObservableProperty] private Group? selectedGroup;
+    [ObservableProperty] private StringRow? selectedRow;
+    [ObservableProperty] private IReadOnlyList<StringRow> rows = [];
+    [ObservableProperty] private string query = "";
+    [ObservableProperty] private string? problem;
+    private string? diskError;
+
+    public CatalogueBrowser(EditSession session)
+    {
+        Session = session;
+        RebuildTree();
+        UpdateState();
+    }
+
+    partial void OnSelectedGroupChanged(Group? value) => RefreshRows();
+    partial void OnQueryChanged(string value) => RefreshRows();
+    partial void OnChangesOnlyChanged(bool value)
+    {
+        RebuildTree(selectFirst: true);
+        UpdateState();
+    }
+
+    public WordingChange? ChangeFor(string key) => CatalogueChanges.Compare(head, key, Session.Get(key).Text);
+
+    public async Task RefreshHeadAsync()
+    {
+        if (readingHead) return;
+        readingHead = true;
+        HeadCatalogue? next = null;
+        try
+        {
+            next = await Task.Run(() => HeadCatalogue.ReadAsync(Session.File.Path, head));
+            GitHint = next == null ? "This catalogue is outside a Git worktree."
+                : next.Catalogue == null ? "This catalogue has not been committed yet."
+                : "Compare current wording with the last commit, including unsaved edits.";
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or UnauthorizedAccessException)
+        {
+            GitHint = $"Git comparison unavailable. {ex.Message}";
+        }
+        finally { readingHead = false; }
+        if (ReferenceEquals(head, next)) return;
+        head = next;
+        OnPropertyChanged(nameof(CanCompare));
+        if (head == null) ChangesOnly = false;
+        RefreshComparison();
+        UpdateState();
+    }
+
+    private IEnumerable<string> VisibleKeys => ChangesOnly
+        ? Session.Keys.Where(key => ChangeFor(key) != null) : Session.Keys;
+
+    private void RefreshComparison()
+    {
+        if (!Groups[0].Keys.SequenceEqual(VisibleKeys)) RebuildTree();
+        else foreach (var row in Rows) row.NotifyEdit();
+    }
+
+    partial void OnSelectedRowChanged(StringRow? value)
+    {
+        Session.EndTyping();
+        OnPropertyChanged(nameof(HasSelection));
+    }
+
+    private void RebuildTree(bool selectFirst = false)
+    {
+        var selected = SelectedGroup?.Prefix ?? "";
+        var previous = SelectedRow?.Key;
+        var collapsed = groupsByPrefix.Values.Where(g => !g.IsExpanded).Select(g => g.Prefix).ToHashSet();
+        groupsByPrefix.Clear();
+        var root = new Group(ChangesOnly ? "Changes" : "All strings", "") { IsExpanded = !collapsed.Contains("") };
+        groupsByPrefix.Add("", root);
+        foreach (var key in VisibleKeys)
+        {
+            var parent = root;
+            root.Keys.Add(key);
+            foreach (string part in key.Split('.')[..^1])
+            {
+                string path = parent.Prefix + part + ".";
+                if (!groupsByPrefix.TryGetValue(path, out var group))
+                {
+                    group = new Group(part, path) { IsExpanded = !collapsed.Contains(path) };
+                    groupsByPrefix.Add(path, group);
+                    parent.Children.Add(group);
+                }
+                group.Keys.Add(key);
+                parent = group;
+            }
+        }
+        Groups = [root];
+        SelectedGroup = groupsByPrefix.GetValueOrDefault(selected, root);
+        // A commit or external edit can remove the focused row while the author is
+        // typing. Only an explicit filter toggle may redirect selection to another key.
+        if (previous != null)
+        {
+            var same = Rows.FirstOrDefault(r => r.Key == previous);
+            if (same != null || !selectFirst) SelectedRow = same;
+        }
+        OnPropertyChanged(nameof(NoChanges));
+    }
+
+    private void RefreshRows(bool external = false)
+    {
+        var group = string.IsNullOrWhiteSpace(Query) ? SelectedGroup ?? Groups[0] : Groups[0];
+        var previous = SelectedRow?.Key;
+        var keys = group.Keys
+            .Where(key => string.IsNullOrWhiteSpace(Query)
+                || key.Contains(Query, StringComparison.OrdinalIgnoreCase)
+                || Session.Get(key).Text.Contains(Query, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (external && keys.SequenceEqual(Rows.Select(row => row.Key)))
+        {
+            foreach (var row in Rows) row.Refresh();
+            return;
+        }
+        var matches = keys.Select(key => new StringRow(key[group.Prefix.Length..], key, this)).ToList();
+        Rows = matches;
+        SelectedRow = matches.FirstOrDefault(row => row.Key == previous)
+            ?? (external && previous != null ? null : matches.FirstOrDefault());
+    }
+
+    public void Edit(StringRow row, Wording value)
+    {
+        if (Session.Get(row.Key) == value) return;
+        Session.Edit(row.Key, value);
+        row.NotifyEdit();
+        if (ChangesOnly && ChangeFor(row.Key) == null) RebuildTree();
+        UpdateState();
+        DraftsChanged?.Invoke();
+    }
+
+    public void ApplyHistory(bool redo)
+    {
+        var key = redo ? Session.Redo() : Session.Undo();
+        if (key == null) return;
+        if (ChangesOnly) RefreshComparison();
+        if ((!ChangesOnly || ChangeFor(key) != null) && Rows.All(r => r.Key != key))
+        {
+            Query = "";
+            SelectedGroup = Groups[0];
+        }
+        SelectedRow = Rows.FirstOrDefault(r => r.Key == key);
+        SelectedRow?.Refresh();
+        UpdateState();
+        DraftsChanged?.Invoke();
+    }
+
+    private string? FindProblem()
+    {
+        if (diskError != null) return diskError;
+        var conflicts = Session.Drafts.Keys.Where(Session.HasConflict).ToArray();
+        if (conflicts.Length > 0)
+            return $"Changed on disk: {string.Join(", ", conflicts)}. Copy your edits before reloading.";
+        try
+        {
+            foreach (var (key, draft) in Session.Drafts)
+                Parameters.Parse(key, draft.Value.Text);
+        }
+        catch (FormatException ex) { return ex.Message; }
+        return null;
+    }
+
+    private void UpdateState()
+    {
+        Problem = FindProblem();
+        foreach (var group in groupsByPrefix.Values)
+            group.IsDirty = Session.Drafts.Keys.Any(key => key.StartsWith(group.Prefix, StringComparison.Ordinal));
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(HasProblem));
+    }
+
+    public bool Synchronize(bool save = false)
+    {
+        var before = Session.File;
+        diskError = null;
+        try
+        {
+            if (save) Session.Save();
+            else Session.Refresh();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
+        {
+            // A draft validation error clears as soon as the author corrects the wording.
+            if (ex is not FormatException || FindProblem() == null)
+                diskError = ex.Message;
+        }
+        if (before != Session.File)
+        {
+            OnPropertyChanged(nameof(FileLabel));
+            if (!Groups[0].Keys.SequenceEqual(VisibleKeys))
+                RebuildTree();
+            else if (!string.IsNullOrWhiteSpace(Query))
+                RefreshRows(external: true);
+            else
+                foreach (var row in Rows) row.Refresh();
+            DraftsChanged?.Invoke();
+        }
+        UpdateState();
+        return !HasProblem && (!save || !Session.IsDirty);
+    }
+}

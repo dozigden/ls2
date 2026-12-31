@@ -1,0 +1,134 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:LS2.Desktop" x:Class="LS2.Desktop.MainWindow"
+        x:DataType="local:CatalogueBrowser" Title="{Binding Title, FallbackValue='LS2 — Language Strings'}"
+        Width="1050" Height="700" MinWidth="780" MinHeight="540">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="NewBrush" Color="#12613B" />
+          <SolidColorBrush x:Key="ModifiedBrush" Color="#884100" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="NewBrush" Color="#93EDAF" />
+          <SolidColorBrush x:Key="ModifiedBrush" Color="#FFBE77" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="TreeViewItem" x:DataType="local:Group">
+      <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="TextBlock.dirty">
+      <Setter Property="Text" Value="●" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="16,12" ColumnSpacing="8">
+      <TextBlock Text="LS2" FontWeight="Bold" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="Open…" Click="OpenClicked" ToolTip.Tip="Open catalogue (Ctrl+O)" />
+      <Button Grid.Column="2" Name="SaveButton" Content="Save" Classes="accent" Click="SaveClicked"
+              ToolTip.Tip="Save catalogue (Ctrl+S)" IsEnabled="{Binding CanSave, FallbackValue=False}" />
+      <Button Grid.Column="3" Content="Undo" Click="UndoClicked" ToolTip.Tip="Undo (Ctrl+Z)"
+              IsEnabled="{Binding CanUndo, FallbackValue=False}" />
+      <Button Grid.Column="4" Content="Redo" Click="RedoClicked" ToolTip.Tip="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+              IsEnabled="{Binding CanRedo, FallbackValue=False}" />
+      <TextBlock Grid.Column="5" Margin="8,0" Text="{Binding FileLabel}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      <CheckBox Grid.Column="6" Name="ChangesOnly" Content="Changes only" Margin="0,0,6,0"
+                IsChecked="{Binding ChangesOnly, Mode=TwoWay}" IsEnabled="{Binding CanCompare, FallbackValue=False}"
+                ToolTip.Tip="{Binding GitHint}" />
+      <TextBox Grid.Column="7" Name="Search" Width="210" Text="{Binding Query, Mode=TwoWay}"
+               PlaceholderText="Search all codes and wording" />
+    </Grid>
+    <TextBlock Grid.Row="1" Name="Message" Margin="16,0,16,10" TextWrapping="Wrap"
+               Text="Open a JSON catalogue to edit its strings." />
+    <Grid Grid.Row="2" ColumnDefinitions="225,4,*">
+      <TreeView Name="Tree" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}">
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate x:DataType="local:Group" ItemsSource="{Binding Children}">
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="2,4">
+              <TextBlock Text="{Binding Name}" />
+              <TextBlock Text="{Binding Keys.Count}" Opacity="0.65" />
+              <TextBlock Classes="dirty" IsVisible="{Binding IsDirty}" />
+            </StackPanel>
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+      <Grid Grid.Column="2">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" MinHeight="60" />
+          <RowDefinition Height="4" />
+          <RowDefinition Height="255" MinHeight="185" />
+        </Grid.RowDefinitions>
+        <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14" Margin="12,7">
+          <TextBlock Text="Code" FontWeight="SemiBold" />
+          <TextBlock Grid.Column="1" Text="Text" FontWeight="SemiBold" />
+        </Grid>
+        <ListBox Grid.Row="1" Name="Strings" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:StringRow">
+              <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <TextBlock Classes="dirty" IsVisible="{Binding IsDirty}" Margin="0,0,6,0" />
+                  <TextBlock Grid.Column="1" Text="{Binding Code}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
+                  <TextBlock Grid.Column="2" Text="New" IsVisible="{Binding IsNew}" Margin="8,0,0,0"
+                             Foreground="{DynamicResource NewBrush}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="3" Text="Modified" IsVisible="{Binding IsModified}" Margin="8,0,0,0"
+                             Foreground="{DynamicResource ModifiedBrush}" FontWeight="SemiBold" />
+                </Grid>
+                <TextBlock Grid.Column="1" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="1" Text="No wording changes since the last commit."
+                   IsVisible="{Binding NoChanges, FallbackValue=False}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        <GridSplitter Grid.Row="2" ResizeDirection="Rows" />
+        <Grid Grid.Row="3" Margin="14,10" RowDefinitions="Auto,*,Auto,60" RowSpacing="7"
+              IsEnabled="{Binding HasSelection, FallbackValue=False}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{Binding SelectedRow.Key}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="1" Text="{Binding SelectedRow.Timestamp}" Opacity="0.75" />
+          </Grid>
+          <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Grid Grid.ColumnSpan="{Binding SelectedRow.EditorSpan, FallbackValue=2}" RowDefinitions="Auto,*" RowSpacing="4">
+              <TextBlock Text="Current" IsVisible="{Binding SelectedRow.IsModified, FallbackValue=False}" />
+              <TextBox Grid.Row="1" Name="Wording" Text="{Binding SelectedRow.Text, Mode=TwoWay}"
+                       AutomationProperties.Name="Wording" IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Padding="10" />
+            </Grid>
+            <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="{Binding SelectedRow.IsModified, FallbackValue=False}">
+              <TextBlock Text="Last commit" />
+              <TextBox Grid.Row="1" Name="Committed" Text="{Binding SelectedRow.PreviousText, Mode=OneWay}"
+                       AutomationProperties.Name="Last commit" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Padding="10" />
+            </Grid>
+          </Grid>
+          <TextBlock Grid.Row="2" Text="Description" FontWeight="SemiBold" />
+          <TextBox Grid.Row="3" Name="Description" Text="{Binding SelectedRow.Description, Mode=TwoWay}"
+                   IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Padding="10,6"
+                   AutomationProperties.Name="Description" PlaceholderText="Optional context for this string" />
+        </Grid>
+      </Grid>
+    </Grid>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="16,5"
+          IsVisible="{Binding HasProblem, FallbackValue=False}">
+      <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                 VerticalAlignment="Center" ToolTip.Tip="{Binding Problem}" />
+      <Button Grid.Column="1" Content="Reload…" Click="ReloadClicked" />
+    </Grid>
+    <Grid Grid.Row="4" Margin="16,8" ColumnDefinitions="*,Auto">
+      <TextBlock Text="{Binding Status}" />
+      <TextBlock Grid.Column="1" Text="{Binding Session.File.Path}" Opacity="0.7" MaxWidth="480" TextTrimming="CharacterEllipsis" />
+    </Grid>
+  </Grid>
+</Window>

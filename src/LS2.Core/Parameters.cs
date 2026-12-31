@@ -1,0 +1,42 @@
+using System.Text.RegularExpressions;
+
+namespace LS2.Core;
+
+public enum ParameterType { String, Int }
+
+public static partial class Parameters
+{
+    [GeneratedRegex(@"^\{(?<name>[\p{L}_][\p{L}\p{Nd}_]*)(?::(?<type>string|int))?\}$")]
+    private static partial Regex Declaration();
+
+    public static IReadOnlyDictionary<string, ParameterType> Parse(string key, string text)
+    {
+        var types = new Dictionary<string, ParameterType>(StringComparer.Ordinal);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is not ('{' or '}')) continue;
+            if (i + 1 < text.Length && text[i + 1] == text[i])
+            {
+                i++; // A doubled brace is literal.
+                continue;
+            }
+
+            int end = text.IndexOf('}', i);
+            if (text[i] == '}' || end < 0)
+                throw new FormatException($"{key}: unmatched '{text[i]}' at character {i + 1}.");
+
+            string token = text[i..(end + 1)];
+            var match = Declaration().Match(token);
+            if (!match.Success)
+                throw new FormatException($"{key}: invalid placeholder '{token}'. Use a name and optionally :string or :int.");
+
+            string name = match.Groups["name"].Value;
+            var type = match.Groups["type"].Value == "int" ? ParameterType.Int : ParameterType.String;
+            if (types.TryGetValue(name, out var previous) && previous != type)
+                throw new FormatException($"{key}: conflicting parameter types for '{name}' at '{token}'.");
+            types[name] = type;
+            i = end;
+        }
+        return types.AsReadOnly();
+    }
+}

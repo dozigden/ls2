@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../GitFixture.cs" Link="GitFixture.cs" />
+    <ProjectReference Include="../../src/LS2.Desktop/LS2.Desktop.csproj" />
+    <PackageReference Include="Avalonia.Headless.NUnit" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+</Project>

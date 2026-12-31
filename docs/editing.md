@@ -8,11 +8,15 @@ The first version of LS2 lets authors edit the wording and description of existi
 
 Before saving, [check for external changes](#external-changes) and stop if saving would overwrite unresolved work. Write the complete catalogue to a temporary file in the same directory, then replace the original atomically. If saving fails, keep the edits in memory and show the error. Mark the catalogue as saved only after the replacement succeeds.
 
+LS2 resolves symbolic links when opening a catalogue. The window watches and saves the target file, leaving the links intact. Reopen the catalogue to follow a link that has since been redirected.
+
+LS2 sessions on the same machine take turns saving a given target. Each session reads the latest file after acquiring the lock. External tools can still write independently. If LS2 cannot verify that the displaced file matches the snapshot it checked, it keeps a separate `.bak` file beside the catalogue and displays its location for review.
+
 When closing a modified catalogue, offer **Save**, **Discard** and **Cancel**. Keep the catalogue open if the user cancels or saving fails.
 
 ### Crash recovery
 
-Automatically keep a separate recovery copy of unsaved work. Recovery must leave the project file untouched. After an unexpected exit, offer to restore the draft and check for changes on disk before saving it. Clear the corresponding recovery copy after a successful save or explicit discard.
+Each session keeps its own recovery copy of unsaved work outside the project. Saving or discarding clears only that session's copy. On opening a catalogue, LS2 skips drafts owned by live windows and offers the most recent abandoned draft. Other abandoned drafts remain available on later opens. Restoring a draft checks for changes on disk before saving it.
 
 ## Undo and redo
 
@@ -53,19 +57,19 @@ If a key disappears from disk, show the deletion explicitly and keep the draft a
 
 If the file disappears temporarily or contains incomplete or invalid JSON, keep the last valid snapshot and all local edits. Retry the read. If the problem persists, show the error and protect the file from being overwritten. A missing file is not an empty catalogue.
 
-Preserve the selected entry, cursor position, expanded branches and undo history wherever possible. A refresh must not turn another writer’s changes into local edits.
+Reapply the current search when wording changes on disk. Keep the selected entry if it still matches. If it drops out, clear the selection so typing cannot spill into another entry. Preserve the cursor position, expanded branches and undo history wherever possible. A refresh must not turn another writer’s changes into local edits.
 
 ## Reviewing changes with Git
 
-Turn on **Changes only** to filter the tree and list to strings introduced or reworded during the current piece of work.
+Turn on **Changes only** to filter the tree and list to strings introduced or reworded since the last commit (`HEAD`). The comparison uses the open catalogue's own Git worktree. It works on any branch and with a detached HEAD.
 
-On a story branch, use the common ancestor of the current branch and local `main` as the default baseline (`git merge-base HEAD main`). Compare the catalogue at that commit with the current working copy, including unsaved edits. This keeps a new string visible after the agent commits it and excludes unrelated changes made only on `main`.
+LS2 compares the wording currently in the editor, including unsaved edits, with the committed file. Staging a change leaves it visible. If you stage one version and keep editing, the latest wording wins. Once you commit that wording, it drops out of the list on the next refresh. LS2 checks on opening, when the window regains focus and every few seconds while the repository is available.
 
-Compare entries by full identifier. Ignore JSON formatting, ordering and automatic timestamps.
+LS2 matches entries by full identifier. Changes to descriptions, timestamps, order and JSON formatting alone stay out of this view.
 
 - **New** means the identifier is absent from the baseline. Show the current editable wording.
 - **Modified** means the wording differs from the baseline. Show the previous wording alongside the current editable text.
 
-If the wording returns to its baseline value, remove the entry from the filtered view. Keep the unsaved indicator independent of the Git comparison.
+When a file has never been committed at its current path, every string is **New**. A blue dot always means an unsaved edit, independently of Git. Reverting the wording to its committed value removes it from the filtered view even if you still need to save that edit.
 
-Git access is read-only. Branch and worktree details provide context. Leave Git operations and conflict resolution to external tools.
+Git access is read-only. Use external tools to stage, commit and resolve conflicts. If Git or a valid comparison is unavailable, LS2 disables the filter and keeps ordinary editing available.
