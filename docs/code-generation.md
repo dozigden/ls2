@@ -24,7 +24,9 @@ Each generated class, method and parameter name must fit within 1,023 UTF-8 byte
 
 ## Generate automatically with MSBuild
 
-Publish the CLI once from the LS2 repository, then copy the entire published folder to `tools/ls2` beside the consuming project's `.csproj`.
+Copy the entire [packaged CLI folder](../README.md#package-the-editor-and-cli) for your build machine to `tools/ls2` beside the consuming project's `.csproj`. The file `tools/ls2/LS2.targets` should now exist.
+
+For a smaller CLI that uses an installed .NET 10 runtime, publish just the CLI from the LS2 repository and copy `bin/ls2` to the same location.
 
 ```sh
 dotnet publish src/LS2.Cli -c Release -o bin/ls2
@@ -39,7 +41,7 @@ Add the following inside the consuming project's `<Project>` element. Adjust bot
 <Import Project="tools/ls2/LS2.targets" />
 ```
 
-The build machine needs the .NET 10 runtime. The target runs before C# compilation and includes `Ls.g.cs` from the project's intermediate output directory. It leaves the file untouched when the generated source is identical. A failed generation stops the build and keeps the last successful output.
+The MSBuild target invokes `dotnet` from the build machine's path. It runs before C# compilation and includes `Ls.g.cs` from the project's intermediate output directory. It leaves the file untouched when the generated source is identical. A failed generation stops the build and keeps the last successful output.
 
 The target registers the catalogue with MSBuild and `dotnet watch`. Use `dotnet watch build` to rebuild on each save, or `dotnet watch --no-hot-reload` to rebuild and restart the application. Default Hot Reload can see a JSON edit without rerunning the generator.
 

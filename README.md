@@ -46,8 +46,26 @@ The `LS2.slnx` solution contains the four projects under `src/` and a matching N
 
 Keep sample catalogues in `examples/` and project documentation in `docs/`.
 
-## Distribution
+## Package the editor and CLI
 
-LS2 is a personal tool for now. Build the desktop editor and CLI into separate folders so each can be copied to a compatible machine and run independently. Copy the whole output folder, including its dependencies.
+Run this command from the repository root with the .NET 10 SDK.
 
-Installers, package feeds and automatic updates are out of scope for the first version. We can revisit packaging if we decide to make LS2 public.
+```sh
+dotnet build build/Package.proj
+```
+
+This produces two independent Release folders under `bin/packages/<runtime-id>/` for the build machine's operating system and architecture. Each contains its own .NET runtime. Copy the whole folder for the tool you want, keeping the launcher executable. The destination needs a compatible OS and native libraries. Git is optional for the editor.
+
+| Folder | How to use it |
+| --- | --- |
+| `LS2.Desktop` | Run `LS2.Desktop` to open the editor. Pass a catalogue path to open it directly. |
+| `LS2.Cli` | Run `LS2.Cli` to validate or generate strings. Keep `LS2.targets` for [MSBuild integration](docs/code-generation.md#generate-automatically-with-msbuild). |
+
+For example, on Linux x64 you can test the packaged launchers with the sample catalogue.
+
+```sh
+bin/packages/linux-x64/LS2.Cli/LS2.Cli validate examples/workshop.json
+bin/packages/linux-x64/LS2.Desktop/LS2.Desktop examples/workshop.json
+```
+
+To target a different platform, specify its .NET runtime identifier, for example `dotnet build build/Package.proj -p:RuntimeIdentifier=win-x64`. Windows launchers have an `.exe` extension.

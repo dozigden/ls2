@@ -1,0 +1,21 @@
+<Project DefaultTargets="Build">
+  <PropertyGroup>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)</RuntimeIdentifier>
+    <PackageRoot>$(MSBuildThisFileDirectory)../bin/packages/$(RuntimeIdentifier)</PackageRoot>
+    <PublishProperties>Configuration=Release;RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=true;DebugType=None;ArtifactsPath=$(MSBuildThisFileDirectory)../obj/packaging</PublishProperties>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <App Include="../src/LS2.Desktop/LS2.Desktop.csproj;../src/LS2.Cli/LS2.Cli.csproj">
+      <AdditionalProperties>PublishDir=$(PackageRoot)/%(Filename)/</AdditionalProperties>
+    </App>
+  </ItemGroup>
+
+  <Target Name="Restore">
+    <MSBuild Projects="@(App)" Targets="Restore" Properties="$(PublishProperties)" />
+  </Target>
+
+  <Target Name="Build">
+    <MSBuild Projects="@(App)" Targets="Publish" Properties="$(PublishProperties)" />
+  </Target>
+</Project>
