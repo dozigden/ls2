@@ -45,11 +45,7 @@ internal static class CSharpGenerator
 
     private static string MemberName(string segment, string key)
     {
-        var words = segment.Split('_', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0 || !char.IsLetter(words[0][0]) ||
-            words.Any(word => !word.All(char.IsLetterOrDigit)))
-            throw new FormatException($"{key}: cannot generate a C# name from '{segment}'. Use letters, digits and underscores, starting with a letter.");
-        var name = string.Concat(words.Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+        var name = GeneratorNames.PascalCase(segment, key, "C#");
         CheckMetadataName(key, name, "member");
         return name;
     }

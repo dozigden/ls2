@@ -14,6 +14,7 @@ With the .NET 10 SDK installed, run these commands from the repository root.
 dotnet test LS2.slnx
 dotnet run --project src/LS2.Cli -- validate examples/workshop.json
 dotnet run --project src/LS2.Cli -- generate examples/workshop.json --output obj/Ls.g.cs
+dotnet run --project src/LS2.Cli -- generate examples/workshop.json --language gdscript --output obj/Ls.gd
 dotnet run --project src/LS2.Desktop -- examples/workshop.json
 ```
 
@@ -23,7 +24,7 @@ LS2 keeps a separate recovery draft in the user's local application data directo
 
 In a Git worktree, select **Changes only** to see new and modified wording since the last commit. Modified entries show the current and committed text side by side. An uncommitted catalogue shows every entry as new.
 
-The CLI can also [generate C# methods during a build](docs/code-generation.md). For example, `Ls.Inventory.Received(3, "iron")` returns `You have received 3 × iron.` The wording is compiled into the application.
+The CLI can also [generate C# or Godot 4 GDScript](docs/code-generation.md) from the same catalogue. Both `Ls.Inventory.Received(3, "iron")` in C# and `Ls.Inventory.received(3, "iron")` in GDScript return `You have received 3 × iron.` The generated code embeds the wording.
 
 ## Technology stack
 

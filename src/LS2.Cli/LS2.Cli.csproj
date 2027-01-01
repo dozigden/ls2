@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LS2.Core/LS2.Core.csproj" />
+    <EmbeddedResource Include="GodotNames.txt" />
     <None Update="LS2.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
