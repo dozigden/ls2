@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -eq 0 ] && [ -f strings/en-GB.json ]; then
-    set -- strings/en-GB.json
+if [ "$#" -eq 0 ] && [ -f game/strings/en-GB.json ]; then
+    set -- game/strings/en-GB.json
 fi
 
 case "${1-}" in
@@ -10,5 +10,7 @@ case "${1-}" in
     *)                 project=LS2.Desktop ;;
 esac
 
+# Keep build outputs and compiler processes independent of other sessions.
 exec dotnet run --project "$HOME/projects/ls2/src/$project/$project.csproj" \
+    --artifacts-path "${XDG_CACHE_HOME:-$HOME/.cache}/ls2" --disable-build-servers \
     --configuration Release --no-launch-profile -- "$@"
