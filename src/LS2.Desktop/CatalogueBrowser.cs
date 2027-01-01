@@ -13,7 +13,8 @@ public sealed partial class Group(string name, string prefix) : ObservableObject
 
     [ObservableProperty] private int newCount;
     [ObservableProperty] private int changedCount;
-    public int DeletedCount { get; internal set; }
+    internal List<string> DeletedKeys { get; } = [];
+    public int DeletedCount => DeletedKeys.Count;
 
     [ObservableProperty] private bool isExpanded = true;
     [ObservableProperty] private bool isDirty;
@@ -24,12 +25,16 @@ public sealed class StringRow(string code, string key, CatalogueBrowser browser)
     public string Code { get; } = code;
     public string Key { get; } = key;
     private EditSession Session => browser.Session;
-    private Wording Value => Session.Get(Key);
+    private Wording Value => browser.WordingFor(Key);
     public bool IsDirty => Session.Drafts.ContainsKey(Key);
     private WordingChange? Change => browser.ChangeFor(Key);
-    public bool IsNew => Change?.IsNew == true;
-    public bool IsModified => Change?.IsNew == false;
-    public int EditorSpan => IsModified ? 1 : 2;
+    public bool IsDeleted => !Session.File.Catalogue.Entries.ContainsKey(Key);
+    public bool IsNew => !IsDeleted && Change?.IsNew == true;
+    public bool IsModified => !IsDeleted && ShowComparison;
+    public bool ShowComparison => Change?.IsNew == false;
+    public int EditorSpan => ShowComparison ? 1 : 2;
+    public string WordingLabel => IsDeleted ? (IsDirty ? "Unsaved draft" : "Last commit") : "Current";
+    public bool ShowWordingLabel => IsDeleted || ShowComparison;
     public string? PreviousText => Change?.PreviousText;
     public string Preview => Text.ReplaceLineEndings(" ");
     public string Timestamp => Session.File.Catalogue.Entries.TryGetValue(Key, out var entry)
@@ -53,6 +58,10 @@ public sealed class StringRow(string code, string key, CatalogueBrowser browser)
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(IsNew));
         OnPropertyChanged(nameof(IsModified));
+        OnPropertyChanged(nameof(IsDeleted));
+        OnPropertyChanged(nameof(ShowComparison));
+        OnPropertyChanged(nameof(WordingLabel));
+        OnPropertyChanged(nameof(ShowWordingLabel));
         OnPropertyChanged(nameof(EditorSpan));
         OnPropertyChanged(nameof(PreviousText));
     }
@@ -70,11 +79,9 @@ public partial class CatalogueBrowser : ObservableObject
 {
     private readonly Dictionary<string, Group> groupsByPrefix = [];
     private HeadCatalogue? head;
-    private string[] deletedKeys = [];
     private bool readingHead;
     public bool CanCompare => head != null;
     public bool NoChanges => ChangesOnly && Groups[0].Keys.Count == 0 && Groups[0].DeletedCount == 0;
-    public bool OnlyDeletions => string.IsNullOrWhiteSpace(Query) && SelectedGroup is { Keys.Count: 0, DeletedCount: > 0 };
     [ObservableProperty] private bool changesOnly;
     [ObservableProperty] private string gitHint = "Checking for a Git repository…";
     public EditSession Session { get; }
@@ -116,7 +123,14 @@ public partial class CatalogueBrowser : ObservableObject
         UpdateState();
     }
 
-    public WordingChange? ChangeFor(string key) => CatalogueChanges.Compare(head, key, Session.Get(key).Text);
+    private Entry? DeletedEntry(string key) => Session.File.Catalogue.Entries.ContainsKey(key)
+        ? null : head?.Catalogue?.Entries.GetValueOrDefault(key);
+
+    internal Wording WordingFor(string key) =>
+        !Session.Drafts.ContainsKey(key) && DeletedEntry(key) is { } deleted
+            ? deleted.Wording : Session.Get(key);
+
+    public WordingChange? ChangeFor(string key) => CatalogueChanges.Compare(head, key, WordingFor(key).Text);
 
     public async Task RefreshHeadAsync()
     {
@@ -139,21 +153,21 @@ public partial class CatalogueBrowser : ObservableObject
         head = next;
         OnPropertyChanged(nameof(CanCompare));
         if (head == null) ChangesOnly = false;
-        RefreshComparison();
+        // A new commit can replace the wording of an already deleted key.
+        RefreshComparison(external: Groups[0].DeletedCount > 0);
         UpdateState();
     }
 
-    private IEnumerable<string> VisibleKeys => ChangesOnly
-        ? Session.Keys.Where(key => ChangeFor(key) != null) : Session.Keys;
+    // Session.Keys includes drafts for removed entries. Show each such key only once.
+    private IEnumerable<string> VisibleKeys => Session.Keys.Where(key =>
+        DeletedEntry(key) == null && (!ChangesOnly || ChangeFor(key) != null));
 
-    // A removed key can still have a draft kept for conflict resolution. Count the
-    // deletion on disk while leaving that draft available in the editor.
     private IEnumerable<string> DeletedKeys => head?.Catalogue?.Entries.Keys
         .Where(key => !Session.File.Catalogue.Entries.ContainsKey(key)) ?? [];
 
     private void RefreshComparison(bool external = false)
     {
-        if (!Groups[0].Keys.SequenceEqual(VisibleKeys) || !deletedKeys.SequenceEqual(DeletedKeys))
+        if (!Groups[0].Keys.SequenceEqual(VisibleKeys) || !Groups[0].DeletedKeys.SequenceEqual(DeletedKeys))
         {
             RebuildTree();
             return;
@@ -214,9 +228,8 @@ public partial class CatalogueBrowser : ObservableObject
 
         foreach (var key in VisibleKeys)
             foreach (var group in Ancestors(key)) group.Keys.Add(key);
-        deletedKeys = DeletedKeys.ToArray();
-        foreach (var key in deletedKeys)
-            foreach (var group in Ancestors(key)) group.DeletedCount++;
+        foreach (var key in DeletedKeys)
+            foreach (var group in Ancestors(key)) group.DeletedKeys.Add(key);
         RefreshCounts();
         Groups = [root];
         SelectedGroup = groupsByPrefix.GetValueOrDefault(selected, root);
@@ -232,13 +245,12 @@ public partial class CatalogueBrowser : ObservableObject
 
     private void RefreshRows(bool external = false)
     {
-        OnPropertyChanged(nameof(OnlyDeletions));
         var group = string.IsNullOrWhiteSpace(Query) ? SelectedGroup ?? Groups[0] : Groups[0];
         var previous = SelectedRow?.Key;
-        var keys = group.Keys
+        var keys = group.Keys.Concat(group.DeletedKeys)
             .Where(key => string.IsNullOrWhiteSpace(Query)
                 || key.Contains(Query, StringComparison.OrdinalIgnoreCase)
-                || Session.Get(key).Text.Contains(Query, StringComparison.OrdinalIgnoreCase))
+                || WordingFor(key).Text.Contains(Query, StringComparison.OrdinalIgnoreCase))
             .ToList();
         if (external && keys.SequenceEqual(Rows.Select(row => row.Key)))
         {
@@ -253,7 +265,7 @@ public partial class CatalogueBrowser : ObservableObject
 
     public void Edit(StringRow row, Wording value)
     {
-        if (Session.Get(row.Key) == value) return;
+        if (row.IsDeleted || Session.Get(row.Key) == value) return;
         var wasModified = row.IsModified;
         Session.Edit(row.Key, value);
         row.NotifyEdit();

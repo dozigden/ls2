@@ -69,7 +69,7 @@ Reapply the current search when wording changes on disk. Keep the selected entry
 
 The tree shows the number of strings in each group and its descendants. Coloured counts compare them with the last commit (`HEAD`). Green `+` means new, amber `~` means changed wording and red `−` means deleted. Zero change counts are hidden. Renaming a key counts as one deletion and one addition.
 
-Turn on **Changes only** to filter the list to new or reworded strings. Deleted strings contribute to the tree counts even when the entire group was removed. Selecting a group with only deletions shows an empty list. The comparison uses the open catalogue's own Git worktree. It works on any branch and with a detached HEAD.
+Turn on **Changes only** to filter the list to new, modified and deleted strings. Deleted strings appear in red after the current strings in both views. You can search for them by key or wording, even if an entire group was removed. The comparison uses the open catalogue's own Git worktree. It works on any branch and with a detached HEAD.
 
 LS2 compares the wording currently in the editor, including unsaved edits, with the committed file. Staging a change leaves it visible. If you stage one version and keep editing, the latest wording wins. Once you commit that wording, it drops out of the list on the next refresh. LS2 checks on opening, when the window regains focus and every few seconds while the repository is available.
 
@@ -77,6 +77,7 @@ LS2 matches entries by full identifier. Changes to descriptions, timestamps, ord
 
 - **New** means the identifier is absent from the baseline. Show the current editable wording.
 - **Modified** means the wording differs from the baseline. Show the previous wording alongside the current editable text.
+- **Deleted** means a committed identifier is missing on disk. Select it to read or copy the last committed wording and description. If you had unsaved edits, LS2 keeps the draft visible for copying. Deleted rows are read-only and disappear when the deletion is committed.
 
 When a file has never been committed at its current path, every string is **New**. A blue dot always means an unsaved edit, independently of Git. Reverting the wording to its committed value removes it from the filtered view even if you still need to save that edit.
 

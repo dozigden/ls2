@@ -29,17 +29,31 @@ public class GitReviewTests
         toggle.IsChecked = true;
         root = browser.Groups.Single();
         Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((1, 1, 1)));
-        Assert.That(browser.Rows.Select(r => r.Key), Is.EqualTo(new[] { "wizard.worker_lesson.retry", "inventory.full" }));
+        Assert.That(browser.Rows.Select(r => r.Key), Is.EqualTo(new[]
+            { "wizard.worker_lesson.retry", "inventory.full", "wizard.worker_lesson.try_again" }));
         Assert.That(browser.Rows.First().IsNew, Is.True);
         Assert.That(browser.Groups[0].Keys.Count, Is.EqualTo(2));
         browser.SelectedRow = browser.Rows.Last();
+        var deleted = browser.SelectedRow;
+        Assert.That(deleted.IsDeleted, Is.True);
+        Assert.That(deleted.IsModified || deleted.IsNew, Is.False);
+        var wording = window.FindControl<TextBox>("Wording")!;
+        var description = window.FindControl<TextBox>("Description")!;
+        Assert.That(wording.IsReadOnly && description.IsReadOnly, Is.True);
+        Assert.That(wording.Text, Does.StartWith("There we are"));
+        deleted.Text = "Replacement";
+        deleted.Description = "Replacement";
+        Assert.That(browser.Session.IsDirty, Is.False);
+        browser.SelectedRow = browser.Rows.Single(r => r.IsModified);
+        Assert.That(wording.IsReadOnly || description.IsReadOnly, Is.False);
         var previous = window.FindControl<TextBox>("Committed")!;
         Assert.That(previous.IsReadOnly, Is.True);
         Assert.That(previous.Text, Does.StartWith("No room"));
         Assert.That(browser.SelectedRow.IsModified, Is.True);
-        var wording = window.FindControl<TextBox>("Wording")!;
         wording.Text = previous.Text;
-        Assert.That(browser.Rows.Single().IsNew, Is.True);
+        Assert.That(browser.Rows.Count, Is.EqualTo(2));
+        Assert.That(browser.Rows.First().IsNew, Is.True);
+        Assert.That(browser.Rows.Last().IsDeleted, Is.True);
         Assert.That(browser.Groups.Single().ChangedCount, Is.Zero);
         Assert.That(browser.SelectedRow, Is.Null);
         Assert.That(browser.Session.IsDirty, Is.True);
@@ -107,21 +121,61 @@ public class GitReviewTests
         Assert.That(wizard.DeletedCount, Is.EqualTo(2));
         Assert.That(wizard.Children.Single().DeletedCount, Is.EqualTo(2));
         Assert.That(root.Keys.Count, Is.EqualTo(3));
-        Assert.That(browser.OnlyDeletions, Is.False);
+        Assert.That(browser.Rows.Count, Is.EqualTo(5));
         browser.SelectedGroup = wizard.Children.Single();
-        Assert.That(browser.OnlyDeletions, Is.True);
-        Assert.That(browser.Rows, Is.Empty);
+        Assert.That(browser.Rows.Select(row => row.Code), Is.EqualTo(new[] { "upside_down", "try_again" }));
+        Assert.That(browser.Rows.All(row => row.IsDeleted), Is.True);
+        Assert.That(browser.SelectedRow!.Description, Does.StartWith("After Mara"));
+        Assert.That(browser.SelectedRow.Text, Does.Contain("upside down"));
 
         browser.ChangesOnly = true;
         Assert.That(browser.NoChanges, Is.False);
-        Assert.That(browser.OnlyDeletions, Is.True);
         Assert.That(browser.Groups.Single().DeletedCount, Is.EqualTo(2));
-        Assert.That(browser.SelectedRow, Is.Null);
+        Assert.That(browser.Rows.Count, Is.EqualTo(2));
+        browser.Query = "UPSIDE DOWN";
+        Assert.That(browser.Rows.Single().Key, Is.EqualTo("wizard.worker_lesson.upside_down"));
+        browser.Query = "try_again";
+        Assert.That(browser.Rows.Single().IsDeleted, Is.True);
+        browser.Query = "";
         repo.Commit();
         await browser.RefreshHeadAsync();
         Assert.That(browser.NoChanges, Is.True);
-        Assert.That(browser.OnlyDeletions, Is.False);
+        Assert.That(browser.Rows, Is.Empty);
+        Assert.That(browser.SelectedRow, Is.Null);
         Assert.That(browser.Groups.Single().Children, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task DeletedRowsTrackTheCommittedWordingAndBecomeEditableWhenBackOnDisk()
+    {
+        using var repo = new GitFixture();
+        repo.Commit();
+        var original = File.ReadAllText(repo.CataloguePath);
+        var json = JsonNode.Parse(original)!;
+        json["strings"]!["inventory"]!.AsObject().Remove("full");
+        var removed = json.ToJsonString();
+        File.WriteAllText(repo.CataloguePath, removed);
+        var browser = new CatalogueBrowser(new EditSession(CatalogueFile.Open(repo.CataloguePath)));
+        await browser.RefreshHeadAsync();
+        browser.Query = "No room";
+        Assert.That(browser.Rows.Single().IsDeleted, Is.True);
+
+        // Commit different wording while leaving the same deletion in the working copy.
+        File.WriteAllText(repo.CataloguePath, original.Replace("No room", "No space"));
+        repo.Commit();
+        File.WriteAllText(repo.CataloguePath, removed);
+        await browser.RefreshHeadAsync();
+        Assert.That(browser.Rows, Is.Empty);
+        browser.Query = "No space";
+        Assert.That(browser.Rows.Single().IsDeleted, Is.True);
+        Assert.That(browser.SelectedRow!.Text, Does.StartWith("No space"));
+
+        File.WriteAllText(repo.CataloguePath, original.Replace("No room", "No space"));
+        Assert.That(browser.Synchronize(), Is.True);
+        Assert.That(browser.Rows.Single().IsDeleted, Is.False);
+        Assert.That(browser.Groups.Single().DeletedCount, Is.Zero);
+        browser.SelectedRow!.Text = "Updated";
+        Assert.That(browser.CanSave, Is.True);
     }
 
     [AvaloniaTest]
@@ -172,7 +226,14 @@ public class GitReviewTests
         Assert.That(browser.Synchronize(), Is.False);
         var root = browser.Groups.Single();
         Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((0, 0, 1)));
-        Assert.That(browser.Rows.Last().Text, Is.EqualTo("Unsaved wording"));
+        var deleted = browser.Rows.Single(row => row.Key == "inventory.full");
+        Assert.That(deleted.IsDeleted, Is.True);
+        Assert.That(deleted.IsModified, Is.False);
+        Assert.That(deleted.Text, Is.EqualTo("Unsaved wording"));
+        Assert.That(deleted.PreviousText, Does.StartWith("No room"));
+        Assert.That(deleted.ShowComparison, Is.True);
+        browser.ChangesOnly = true;
+        Assert.That(browser.Rows.Single().Text, Is.EqualTo("Unsaved wording"));
     }
 
     [AvaloniaTest]

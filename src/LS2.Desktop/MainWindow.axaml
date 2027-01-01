@@ -9,7 +9,7 @@
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="NewBrush" Color="#12613B" />
           <SolidColorBrush x:Key="ModifiedBrush" Color="#884100" />
-          <SolidColorBrush x:Key="DeletedBrush" Color="#B21E33" />
+          <SolidColorBrush x:Key="DeletedBrush" Color="#97142B" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="NewBrush" Color="#93EDAF" />
@@ -32,6 +32,9 @@
     </Style>
     <Style Selector="TextBlock.changeCount">
       <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.deleted">
+      <Setter Property="Foreground" Value="{DynamicResource DeletedBrush}" />
     </Style>
     <Style Selector="TextBlock.dirty">
       <Setter Property="Text" Value="●" />
@@ -77,7 +80,7 @@
               <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
               <TextBlock Grid.Column="1" Classes="dirty" IsVisible="{Binding IsDirty}" Margin="4,0" />
               <TextBlock Grid.Column="2" Text="{Binding Keys.Count}" Opacity="0.65" Margin="6,0,0,0"
-                         ToolTip.Tip="Strings in this view" />
+                         ToolTip.Tip="Current strings in this view" />
               <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="6,0,0,0">
                 <StackPanel.IsVisible>
                   <MultiBinding Converter="{x:Static BoolConverters.Or}">
@@ -122,35 +125,38 @@
               <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                   <TextBlock Classes="dirty" IsVisible="{Binding IsDirty}" Margin="0,0,6,0" />
-                  <TextBlock Grid.Column="1" Text="{Binding Code}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Code}" Classes.deleted="{Binding IsDeleted}"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
                   <TextBlock Grid.Column="2" Text="New" IsVisible="{Binding IsNew}" Margin="8,0,0,0"
                              Foreground="{DynamicResource NewBrush}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="3" Text="Deleted" Classes="deleted" IsVisible="{Binding IsDeleted}"
+                             Margin="8,0,0,0" FontWeight="SemiBold" />
                   <TextBlock Grid.Column="3" Text="Modified" IsVisible="{Binding IsModified}" Margin="8,0,0,0"
                              Foreground="{DynamicResource ModifiedBrush}" FontWeight="SemiBold" />
                 </Grid>
-                <TextBlock Grid.Column="1" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Preview}" Classes.deleted="{Binding IsDeleted}" TextTrimming="CharacterEllipsis" />
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
         <TextBlock Grid.Row="1" Text="No wording changes since the last commit."
                    IsVisible="{Binding NoChanges, FallbackValue=False}" VerticalAlignment="Center" HorizontalAlignment="Center" />
-        <TextBlock Grid.Row="1" Text="Only deleted strings match this view."
-                   IsVisible="{Binding OnlyDeletions, FallbackValue=False}" VerticalAlignment="Center" HorizontalAlignment="Center" />
         <GridSplitter Grid.Row="2" ResizeDirection="Rows" />
         <Grid Grid.Row="3" Margin="14,10" RowDefinitions="Auto,*,Auto,60" RowSpacing="7"
               IsEnabled="{Binding HasSelection, FallbackValue=False}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Text="{Binding SelectedRow.Key}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="1" Text="{Binding SelectedRow.Timestamp}" Opacity="0.75" />
+            <TextBlock Grid.Column="1" Text="{Binding SelectedRow.Timestamp}" Opacity="0.75"
+                       Classes.deleted="{Binding SelectedRow.IsDeleted, FallbackValue=False}" />
           </Grid>
           <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
             <Grid Grid.ColumnSpan="{Binding SelectedRow.EditorSpan, FallbackValue=2}" RowDefinitions="Auto,*" RowSpacing="4">
-              <TextBlock Text="Current" IsVisible="{Binding SelectedRow.IsModified, FallbackValue=False}" />
+              <TextBlock Text="{Binding SelectedRow.WordingLabel}" IsVisible="{Binding SelectedRow.ShowWordingLabel, FallbackValue=False}" />
               <TextBox Grid.Row="1" Name="Wording" Text="{Binding SelectedRow.Text, Mode=TwoWay}"
-                       AutomationProperties.Name="Wording" IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Padding="10" />
+                       AutomationProperties.Name="Wording" IsReadOnly="{Binding SelectedRow.IsDeleted, FallbackValue=True}"
+                       IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Padding="10" />
             </Grid>
-            <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="{Binding SelectedRow.IsModified, FallbackValue=False}">
+            <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="{Binding SelectedRow.ShowComparison, FallbackValue=False}">
               <TextBlock Text="Last commit" />
               <TextBox Grid.Row="1" Name="Committed" Text="{Binding SelectedRow.PreviousText, Mode=OneWay}"
                        AutomationProperties.Name="Last commit" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Padding="10" />
@@ -159,7 +165,8 @@
           <TextBlock Grid.Row="2" Text="Description" FontWeight="SemiBold" />
           <TextBox Grid.Row="3" Name="Description" Text="{Binding SelectedRow.Description, Mode=TwoWay}"
                    IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Padding="10,6"
-                   AutomationProperties.Name="Description" PlaceholderText="Optional context for this string" />
+                   AutomationProperties.Name="Description" IsReadOnly="{Binding SelectedRow.IsDeleted, FallbackValue=True}"
+                   PlaceholderText="Optional context for this string" />
         </Grid>
       </Grid>
     </Grid>
