@@ -1,7 +1,11 @@
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using LS2.Core;
@@ -11,6 +15,7 @@ namespace LS2.Desktop;
 public partial class MainWindow : Window
 {
     private readonly RecoveryStore recovery;
+    private readonly RecentCatalogues recent;
     private RecoveryCopy? activeRecovery;
     private readonly DispatcherTimer backupTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     // A commit can move HEAD without writing the catalogue or raising a file event.
@@ -20,11 +25,12 @@ public partial class MainWindow : Window
     private bool prompting;
     private bool closing;
 
-    public MainWindow() : this(RecoveryStore.Default) { }
+    public MainWindow() : this(RecoveryStore.Default, RecentCatalogues.Default) { }
 
-    public MainWindow(RecoveryStore recovery)
+    public MainWindow(RecoveryStore recovery, RecentCatalogues recent)
     {
         this.recovery = recovery;
+        this.recent = recent;
         InitializeComponent();
         AddHandler(KeyDownEvent, Shortcut, RoutingStrategies.Tunnel);
         backupTimer.Tick += (_, _) => WriteBackup();
@@ -132,6 +138,62 @@ public partial class MainWindow : Window
             await OpenCatalogue(path);
     }
 
+    private void RecentClicked(object? sender, RoutedEventArgs args)
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        var items = menu.Items;
+        try
+        {
+            foreach (var path in recent.Read()) items.Add(RecentItem(path));
+            if (items.Count == 0)
+                items.Add(new MenuItem { Header = "No recent catalogues", IsEnabled = false });
+            else
+            {
+                items.Add(new Separator());
+                var clear = new MenuItem { Header = "Clear recent catalogues" };
+                clear.Click += (_, _) =>
+                {
+                    try { recent.Clear(); }
+                    catch (Exception ex) when (IsFileError(ex)) { Report($"Cannot clear recent catalogues. {ex.Message}"); }
+                };
+                items.Add(clear);
+            }
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            items.Add(new MenuItem { Header = "Recent catalogues unavailable", IsEnabled = false });
+            Report($"Cannot read recent catalogues. {ex.Message}");
+        }
+        FlyoutBase.SetAttachedFlyout(RecentButton, menu);
+        FlyoutBase.ShowAttachedFlyout(RecentButton);
+    }
+
+    private MenuItem RecentItem(string path)
+    {
+        var name = Path.GetFileName(path);
+        var header = new TextBlock
+        {
+            MaxWidth = Math.Clamp(Bounds.Width - 200, 400, 690),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Avalonia.Thickness(8, 3),
+            Inlines = new InlineCollection
+            {
+                new Run(path[..^name.Length]) { FontWeight = FontWeight.SemiBold },
+                new Run(name)
+            }
+        };
+        var item = new MenuItem { Header = header };
+        AutomationProperties.SetName(item, path);
+        item.Click += async (_, _) => await OpenCatalogue(path);
+        return item;
+    }
+
+    private void Remember(string path)
+    {
+        try { recent.Remember(path); }
+        catch (Exception ex) when (IsFileError(ex)) { Report($"Cannot update recent catalogues. {ex.Message}"); }
+    }
+
     private async void ReloadClicked(object? sender, RoutedEventArgs args)
     {
         if (Browser != null) await OpenCatalogue(Browser.Session.File.Path, reload: true);
@@ -140,10 +202,10 @@ public partial class MainWindow : Window
     private async Task<bool> CanLeave(bool reload)
     {
         if (Browser is not { Session.IsDirty: true } browser) return true;
-        var name = Path.GetFileName(browser.Session.File.Path);
+        var path = browser.Session.File.Path;
         var choice = reload
-            ? await Prompt.Ask(this, "Reload catalogue", $"Discard all unsaved edits and reload {name} from disk?", "Discard and reload", false)
-            : await Prompt.Ask(this, "Unsaved changes", $"Save your changes to {name}?", "Save", true);
+            ? await Prompt.Ask(this, "Reload catalogue", $"Discard all unsaved edits and reload {path} from disk?", "Discard and reload", false)
+            : await Prompt.Ask(this, "Unsaved changes", $"Save your changes to {path}?", "Save", true);
         if (choice == Choice.Cancel) return false;
         if (!reload && choice == Choice.Accept) return Save(browser);
         return true;
@@ -161,7 +223,7 @@ public partial class MainWindow : Window
             var same = file.Path == previous?.File.Path;
             if (same && !reload)
             {
-                Browser!.Synchronize();
+                if (Browser!.Synchronize()) Remember(file.Path);
                 return;
             }
             if (!await CanLeave(reload)) return;
@@ -171,7 +233,7 @@ public partial class MainWindow : Window
             if (pending.Read() is { Count: > 0 } drafts)
             {
                 var choice = await Prompt.Ask(this, "Recover unsaved changes",
-                    $"A recovery copy exists for {Path.GetFileName(path)}. Restore the unsaved edits?", "Restore", true);
+                    $"A recovery copy exists for {file.Path}. Restore the unsaved edits?", "Restore", true);
                 if (choice == Choice.Cancel) return;
                 if (choice == Choice.Accept) restore = drafts;
                 else pending.Clear();
@@ -187,6 +249,7 @@ public partial class MainWindow : Window
             DataContext = browser;
             browser.DraftsChanged += ScheduleBackup;
             Message.IsVisible = false;
+            Remember(file.Path);
             if (restore != null) ScheduleBackup();
             try { monitor = new CatalogueMonitor(file.Path, () => browser.Synchronize()); }
             catch (Exception ex) when (IsFileError(ex))

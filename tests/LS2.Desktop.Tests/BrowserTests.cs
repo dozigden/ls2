@@ -16,12 +16,23 @@ public static class HeadlessApp
 
 public class BrowserTests
 {
+    private DirectoryInfo directory = null!;
+
+    [SetUp]
+    public void SetUp() => directory = Directory.CreateTempSubdirectory("ls2-browser-");
+
+    [TearDown]
+    public void TearDown() => directory.Delete(true);
+
+    private MainWindow CreateWindow() => new(new RecoveryStore(Path.Combine(directory.FullName, "drafts")),
+        new RecentCatalogues(Path.Combine(directory.FullName, "recent.json")));
+
     private static string Example => Path.Combine(TestContext.CurrentContext.TestDirectory, "workshop.json");
 
     [AvaloniaTest]
     public async Task BrowseFromParentToChildAndSearchAcrossGroups()
     {
-        var window = new MainWindow();
+        var window = CreateWindow();
         try
         {
             await window.OpenCatalogue(Example);
@@ -60,7 +71,7 @@ public class BrowserTests
     [AvaloniaTest]
     public async Task FailedOpenKeepsTheCurrentCatalogue()
     {
-        var window = new MainWindow();
+        var window = CreateWindow();
         try
         {
             await window.OpenCatalogue(Example);

@@ -1,7 +1,11 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using LS2.Core;
 
@@ -13,8 +17,10 @@ public class EditingTests
     private DirectoryInfo directory = null!;
     private string path = null!;
     private RecoveryStore recovery = null!;
+    private string RecentPath => Path.Combine(directory.FullName, "recent.json");
+    private RecentCatalogues recent = null!;
     private string[] DraftFiles => Directory.GetFiles(directory.FullName, "*.json", SearchOption.AllDirectories)
-        .Where(file => file != path).ToArray();
+        .Where(file => file != path && file != RecentPath).ToArray();
 
     [SetUp]
     public void SetUp()
@@ -22,6 +28,7 @@ public class EditingTests
         directory = Directory.CreateTempSubdirectory("ls2-editing-");
         path = Path.Combine(directory.FullName, "workshop.json");
         File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "workshop.json"), path);
+        recent = new RecentCatalogues(RecentPath);
         recovery = new RecoveryStore(Path.Combine(directory.FullName, "drafts"));
     }
 
@@ -30,7 +37,7 @@ public class EditingTests
 
     private async Task<MainWindow> Open()
     {
-        var window = new MainWindow(recovery);
+        var window = new MainWindow(recovery, recent);
         window.Show();
         await window.OpenCatalogue(path);
         return window;
@@ -100,6 +107,88 @@ public class EditingTests
     }
 
     [AvaloniaTest]
+    public async Task RecentMenuReopensByFullPathAcrossWindows()
+    {
+        var first = Path.Combine(directory.FullName, "winter_garden", "game", "strings", "en-GB.json");
+        var second = Path.Combine(directory.FullName, "summer project", "game", "strings", "en-GB.json");
+        foreach (var catalogue in new[] { first, second })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(catalogue)!);
+            File.Copy(path, catalogue);
+        }
+        var window = new MainWindow(recovery, recent);
+        window.Show();
+        await window.OpenCatalogue(first);
+        await window.OpenCatalogue(second);
+        window.Close();
+
+        var reopened = new MainWindow(recovery, new RecentCatalogues(RecentPath));
+        reopened.Show();
+        try
+        {
+            await WaitFor(() => reopened.IsActive);
+            var button = reopened.FindControl<Button>("RecentButton")!;
+            button.Focus();
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = (MenuFlyout)FlyoutBase.GetAttachedFlyout(button)!;
+            var items = menu.Items.OfType<MenuItem>().ToList();
+            Assert.That(AutomationProperties.GetName(items[0]), Is.EqualTo(second));
+            Assert.That(AutomationProperties.GetName(items[1]), Is.EqualTo(first));
+            var header = (TextBlock)items[1].Header!;
+            Assert.That(string.Concat(header.Inlines!.OfType<Run>().Select(run => run.Text)), Is.EqualTo(first));
+            await WaitFor(() => header.Bounds.Width > 0);
+            var popup = TopLevel.GetTopLevel(header)!;
+            await WaitFor(() => items[1].Focus());
+            popup.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            popup.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            await WaitFor(() => reopened.DataContext is CatalogueBrowser && !menu.IsOpen);
+            Assert.That(((CatalogueBrowser)reopened.DataContext!).Session.File.Path, Is.EqualTo(first));
+            Assert.That(recent.Read(), Is.EqualTo(new[] { first, second }));
+
+            File.Delete(second);
+            await reopened.OpenCatalogue(second);
+            Assert.That(((CatalogueBrowser)reopened.DataContext!).Session.File.Path, Is.EqualTo(first));
+            Assert.That(recent.Read(), Is.EqualTo(new[] { first, second }));
+            Assert.That(reopened.FindControl<TextBlock>("Message")!.Text, Does.Contain(second));
+
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            menu = (MenuFlyout)FlyoutBase.GetAttachedFlyout(button)!;
+            Assert.That(AutomationProperties.GetName(menu.Items.OfType<MenuItem>().First()), Is.EqualTo(first));
+            menu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Hide();
+            Assert.That(recent.Read(), Is.Empty);
+            Assert.That(File.Exists(first), Is.True);
+        }
+        finally { reopened.Close(); }
+    }
+
+    [Test]
+    public void HistoryRecoversFromInvalidDataAndKeepsTenDistinctPaths()
+    {
+        File.WriteAllText(RecentPath, "{");
+        Assert.That(recent.Read(), Is.Empty);
+        var paths = Enumerable.Range(0, 12).Select(i => Path.Combine(directory.FullName, $"{i}", "en-GB.json")).ToArray();
+        foreach (var catalogue in paths) recent.Remember(catalogue);
+        var otherWindow = new RecentCatalogues(RecentPath);
+        otherWindow.Remember(paths[5]);
+        Assert.That(recent.Read(), Is.EqualTo(paths.Reverse().Prepend(paths[5]).Distinct().Take(10)));
+    }
+
+    [AvaloniaTest]
+    public async Task UnwritableHistoryDoesNotPreventOpening()
+    {
+        var window = new MainWindow(recovery, new RecentCatalogues(Path.Combine(path, "recent.json")));
+        window.Show();
+        try
+        {
+            await window.OpenCatalogue(path);
+            Assert.That(((CatalogueBrowser)window.DataContext!).Session.File.Path, Is.EqualTo(path));
+            Assert.That(window.FindControl<TextBlock>("Message")!.Text, Does.Contain("Cannot update recent"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task SwitchingFilesRespectsCancelAndSave()
     {
         var second = Path.Combine(directory.FullName, "next.json");
@@ -111,10 +200,12 @@ public class EditingTests
         await Choose(window, "Cancel");
         await opening;
         Assert.That(wording.Text, Is.EqualTo("Before switching"));
+        Assert.That(recent.Read(), Is.EqualTo(new[] { path }));
         opening = window.OpenCatalogue(second);
         await Choose(window, "Save");
         await opening;
         Assert.That(File.ReadAllText(path), Does.Contain("Before switching"));
+        Assert.That(recent.Read(), Is.EqualTo(new[] { second, path }));
         Assert.That(wording.Text, Does.Contain("Welcome to my old tower"));
         Assert.That(((CatalogueBrowser)window.DataContext!).CanUndo, Is.False);
         window.Close();
@@ -248,7 +339,7 @@ public class EditingTests
         var crashed = new EditSession(CatalogueFile.Open(path));
         crashed.Edit(Greeting, new("Unsaved"));
         using (var copy = recovery.Open(path)) copy.Write(crashed);
-        var window = new MainWindow(recovery);
+        var window = new MainWindow(recovery, recent);
         window.Show();
         var opening = window.OpenCatalogue(path);
         await Choose(window, "Restore");

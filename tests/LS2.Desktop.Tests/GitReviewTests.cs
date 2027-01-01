@@ -15,7 +15,8 @@ public class GitReviewTests
         repo.Commit();
         File.WriteAllText(repo.CataloguePath, File.ReadAllText(repo.CataloguePath)
             .Replace("No room", "No more space").Replace("\"try_again\"", "\"retry\""));
-        var window = new MainWindow(new RecoveryStore(Path.Combine(repo.Root, "recovery")));
+        var window = new MainWindow(new RecoveryStore(Path.Combine(repo.Root, "recovery")),
+            new RecentCatalogues(Path.Combine(repo.Root, "recent.json")));
         window.Show();
         await window.OpenCatalogue(repo.CataloguePath);
         var browser = (CatalogueBrowser)window.DataContext!;

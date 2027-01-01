@@ -2,6 +2,12 @@
 
 The first version of LS2 lets authors edit the wording and description of existing strings. Identifiers and the group hierarchy are read-only. Developers and agents add, delete, rename and move strings and groups directly in the catalogue. LS2 picks up those changes while the file is open.
 
+## Open a recent catalogue
+
+Choose **Recent** next to **Open…** to reopen one of the last ten catalogues. The menu shows the full path with the folder in bold, so you can distinguish files with the same name in different projects. Opening a catalogue from the terminal also adds it to this list. A successful open moves that path to the top.
+
+LS2 stores the paths in `LS2/recent.json` in your local application data directory. **Clear recent catalogues** removes the history and leaves your files and recovery copies alone.
+
 ## Saving
 
 **Ctrl+S** saves the entire catalogue back to the open file. LS2 has no Save As command. Mark unsaved changes with an asterisk in the window title and highlight changed entries and their parent groups.
