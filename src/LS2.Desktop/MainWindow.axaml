@@ -32,7 +32,6 @@
     </Style>
     <Style Selector="TextBlock.changeCount">
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="7,0,0,0" />
     </Style>
     <Style Selector="TextBlock.dirty">
       <Setter Property="Text" Value="●" />
@@ -43,7 +42,8 @@
   </Window.Styles>
   <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
     <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="16,12" ColumnSpacing="8">
-      <TextBlock Text="LS2" FontWeight="Bold" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+      <Image Source="/Assets/ls2.png" Width="40" Height="40" Margin="-2,-5,2,-3" VerticalAlignment="Center"
+             RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="LS2" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
         <Button Content="Open…" Click="OpenClicked" ToolTip.Tip="Open catalogue (Ctrl+O)" />
         <Button Name="RecentButton" Click="RecentClicked" ToolTip.Tip="Open a recent catalogue"
@@ -73,20 +73,33 @@
       <TreeView Name="Tree" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}">
         <TreeView.ItemTemplate>
           <TreeDataTemplate x:DataType="local:Group" ItemsSource="{Binding Children}">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="2,4,8,4">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="2,4,8,4">
               <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
               <TextBlock Grid.Column="1" Classes="dirty" IsVisible="{Binding IsDirty}" Margin="4,0" />
               <TextBlock Grid.Column="2" Text="{Binding Keys.Count}" Opacity="0.65" Margin="6,0,0,0"
                          ToolTip.Tip="Strings in this view" />
-              <TextBlock Grid.Column="3" Classes="changeCount" Foreground="{DynamicResource NewBrush}"
-                         Text="{Binding NewCount, StringFormat='+{0}'}" IsVisible="{Binding !!NewCount}"
-                         ToolTip.Tip="New strings since the last commit" />
-              <TextBlock Grid.Column="4" Classes="changeCount" Foreground="{DynamicResource ModifiedBrush}"
-                         Text="{Binding ChangedCount, StringFormat='~{0}'}" IsVisible="{Binding !!ChangedCount}"
-                         ToolTip.Tip="Changed wording since the last commit" />
-              <TextBlock Grid.Column="5" Classes="changeCount" Foreground="{DynamicResource DeletedBrush}"
-                         Text="{Binding DeletedCount, StringFormat='−{0}'}" IsVisible="{Binding !!DeletedCount}"
-                         ToolTip.Tip="Deleted strings since the last commit" />
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="6,0,0,0">
+                <StackPanel.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                    <Binding Path="!!NewCount" />
+                    <Binding Path="!!ChangedCount" />
+                    <Binding Path="!!DeletedCount" />
+                  </MultiBinding>
+                </StackPanel.IsVisible>
+                <TextBlock Text="(" />
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="changeCount" Foreground="{DynamicResource NewBrush}"
+                             Text="{Binding NewCount, StringFormat='+{0}'}" IsVisible="{Binding !!NewCount}"
+                             ToolTip.Tip="New strings since the last commit" />
+                  <TextBlock Classes="changeCount" Foreground="{DynamicResource ModifiedBrush}"
+                             Text="{Binding ChangedCount, StringFormat='~{0}'}" IsVisible="{Binding !!ChangedCount}"
+                             ToolTip.Tip="Changed wording since the last commit" />
+                  <TextBlock Classes="changeCount" Foreground="{DynamicResource DeletedBrush}"
+                             Text="{Binding DeletedCount, StringFormat='−{0}'}" IsVisible="{Binding !!DeletedCount}"
+                             ToolTip.Tip="Deleted strings since the last commit" />
+                </StackPanel>
+                <TextBlock Text=")" />
+              </StackPanel>
             </Grid>
           </TreeDataTemplate>
         </TreeView.ItemTemplate>
