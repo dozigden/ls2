@@ -61,7 +61,9 @@ Reapply the current search when wording changes on disk. Keep the selected entry
 
 ## Reviewing changes with Git
 
-Turn on **Changes only** to filter the tree and list to strings introduced or reworded since the last commit (`HEAD`). The comparison uses the open catalogue's own Git worktree. It works on any branch and with a detached HEAD.
+The tree shows the number of strings in each group and its descendants. Coloured counts compare them with the last commit (`HEAD`). Green `+` means new, amber `~` means changed wording and red `−` means deleted. Zero change counts are hidden. Renaming a key counts as one deletion and one addition.
+
+Turn on **Changes only** to filter the list to new or reworded strings. Deleted strings contribute to the tree counts even when the entire group was removed. Selecting a group with only deletions shows an empty list. The comparison uses the open catalogue's own Git worktree. It works on any branch and with a detached HEAD.
 
 LS2 compares the wording currently in the editor, including unsaved edits, with the committed file. Staging a change leaves it visible. If you stage one version and keep editing, the latest wording wins. Once you commit that wording, it drops out of the list on the next refresh. LS2 checks on opening, when the window regains focus and every few seconds while the repository is available.
 

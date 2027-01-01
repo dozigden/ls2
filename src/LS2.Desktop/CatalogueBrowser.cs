@@ -11,6 +11,10 @@ public sealed partial class Group(string name, string prefix) : ObservableObject
     public List<Group> Children { get; } = [];
     public List<string> Keys { get; } = [];
 
+    [ObservableProperty] private int newCount;
+    [ObservableProperty] private int changedCount;
+    public int DeletedCount { get; internal set; }
+
     [ObservableProperty] private bool isExpanded = true;
     [ObservableProperty] private bool isDirty;
 }
@@ -66,9 +70,11 @@ public partial class CatalogueBrowser : ObservableObject
 {
     private readonly Dictionary<string, Group> groupsByPrefix = [];
     private HeadCatalogue? head;
+    private string[] deletedKeys = [];
     private bool readingHead;
     public bool CanCompare => head != null;
-    public bool NoChanges => ChangesOnly && Groups[0].Keys.Count == 0;
+    public bool NoChanges => ChangesOnly && Groups[0].Keys.Count == 0 && Groups[0].DeletedCount == 0;
+    public bool OnlyDeletions => string.IsNullOrWhiteSpace(Query) && SelectedGroup is { Keys.Count: 0, DeletedCount: > 0 };
     [ObservableProperty] private bool changesOnly;
     [ObservableProperty] private string gitHint = "Checking for a Git repository…";
     public EditSession Session { get; }
@@ -140,10 +146,38 @@ public partial class CatalogueBrowser : ObservableObject
     private IEnumerable<string> VisibleKeys => ChangesOnly
         ? Session.Keys.Where(key => ChangeFor(key) != null) : Session.Keys;
 
-    private void RefreshComparison()
+    // A removed key can still have a draft kept for conflict resolution. Count the
+    // deletion on disk while leaving that draft available in the editor.
+    private IEnumerable<string> DeletedKeys => head?.Catalogue?.Entries.Keys
+        .Where(key => !Session.File.Catalogue.Entries.ContainsKey(key)) ?? [];
+
+    private void RefreshComparison(bool external = false)
     {
-        if (!Groups[0].Keys.SequenceEqual(VisibleKeys)) RebuildTree();
+        if (!Groups[0].Keys.SequenceEqual(VisibleKeys) || !deletedKeys.SequenceEqual(DeletedKeys))
+        {
+            RebuildTree();
+            return;
+        }
+        RefreshCounts();
+        if (external) RefreshRows(external: true);
         else foreach (var row in Rows) row.NotifyEdit();
+    }
+
+    private void RefreshCounts()
+    {
+        foreach (var group in groupsByPrefix.Values)
+        {
+            int added = 0, changed = 0;
+            foreach (var key in group.Keys)
+            {
+                if (head == null || !Session.File.Catalogue.Entries.ContainsKey(key)) continue;
+                if (ChangeFor(key) is not { } change) continue;
+                if (change.IsNew) added++;
+                else changed++;
+            }
+            group.NewCount = added;
+            group.ChangedCount = changed;
+        }
     }
 
     partial void OnSelectedRowChanged(StringRow? value)
@@ -160,10 +194,10 @@ public partial class CatalogueBrowser : ObservableObject
         groupsByPrefix.Clear();
         var root = new Group(ChangesOnly ? "Changes" : "All strings", "") { IsExpanded = !collapsed.Contains("") };
         groupsByPrefix.Add("", root);
-        foreach (var key in VisibleKeys)
+        IEnumerable<Group> Ancestors(string key)
         {
             var parent = root;
-            root.Keys.Add(key);
+            yield return root;
             foreach (string part in key.Split('.')[..^1])
             {
                 string path = parent.Prefix + part + ".";
@@ -173,10 +207,17 @@ public partial class CatalogueBrowser : ObservableObject
                     groupsByPrefix.Add(path, group);
                     parent.Children.Add(group);
                 }
-                group.Keys.Add(key);
+                yield return group;
                 parent = group;
             }
         }
+
+        foreach (var key in VisibleKeys)
+            foreach (var group in Ancestors(key)) group.Keys.Add(key);
+        deletedKeys = DeletedKeys.ToArray();
+        foreach (var key in deletedKeys)
+            foreach (var group in Ancestors(key)) group.DeletedCount++;
+        RefreshCounts();
         Groups = [root];
         SelectedGroup = groupsByPrefix.GetValueOrDefault(selected, root);
         // A commit or external edit can remove the focused row while the author is
@@ -191,6 +232,7 @@ public partial class CatalogueBrowser : ObservableObject
 
     private void RefreshRows(bool external = false)
     {
+        OnPropertyChanged(nameof(OnlyDeletions));
         var group = string.IsNullOrWhiteSpace(Query) ? SelectedGroup ?? Groups[0] : Groups[0];
         var previous = SelectedRow?.Key;
         var keys = group.Keys
@@ -212,9 +254,17 @@ public partial class CatalogueBrowser : ObservableObject
     public void Edit(StringRow row, Wording value)
     {
         if (Session.Get(row.Key) == value) return;
+        var wasModified = row.IsModified;
         Session.Edit(row.Key, value);
         row.NotifyEdit();
         if (ChangesOnly && ChangeFor(row.Key) == null) RebuildTree();
+        else if (wasModified != row.IsModified && Session.File.Catalogue.Entries.ContainsKey(row.Key))
+        {
+            // Typing changes only this key's ancestors, and only on crossing the HEAD value.
+            foreach (var group in groupsByPrefix.Values)
+                if (row.Key.StartsWith(group.Prefix, StringComparison.Ordinal))
+                    group.ChangedCount += wasModified ? -1 : 1;
+        }
         UpdateState();
         DraftsChanged?.Invoke();
     }
@@ -224,6 +274,7 @@ public partial class CatalogueBrowser : ObservableObject
         var key = redo ? Session.Redo() : Session.Undo();
         if (key == null) return;
         if (ChangesOnly) RefreshComparison();
+        else RefreshCounts();
         if ((!ChangesOnly || ChangeFor(key) != null) && Rows.All(r => r.Key != key))
         {
             Query = "";
@@ -281,12 +332,7 @@ public partial class CatalogueBrowser : ObservableObject
         if (before != Session.File)
         {
             OnPropertyChanged(nameof(FileLabel));
-            if (!Groups[0].Keys.SequenceEqual(VisibleKeys))
-                RebuildTree();
-            else if (!string.IsNullOrWhiteSpace(Query))
-                RefreshRows(external: true);
-            else
-                foreach (var row in Rows) row.Refresh();
+            RefreshComparison(external: true);
             DraftsChanged?.Invoke();
         }
         UpdateState();

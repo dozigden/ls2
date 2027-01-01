@@ -9,10 +9,12 @@
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="NewBrush" Color="#12613B" />
           <SolidColorBrush x:Key="ModifiedBrush" Color="#884100" />
+          <SolidColorBrush x:Key="DeletedBrush" Color="#B21E33" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="NewBrush" Color="#93EDAF" />
           <SolidColorBrush x:Key="ModifiedBrush" Color="#FFBE77" />
+          <SolidColorBrush x:Key="DeletedBrush" Color="#FF969F" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -24,6 +26,10 @@
     <Style Selector="ListBoxItem">
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="TextBlock.changeCount">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="7,0,0,0" />
     </Style>
     <Style Selector="TextBlock.dirty">
       <Setter Property="Text" Value="●" />
@@ -51,15 +57,25 @@
     </Grid>
     <TextBlock Grid.Row="1" Name="Message" Margin="16,0,16,10" TextWrapping="Wrap"
                Text="Open a JSON catalogue to edit its strings." />
-    <Grid Grid.Row="2" ColumnDefinitions="225,4,*">
-      <TreeView Name="Tree" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}">
+    <Grid Grid.Row="2" ColumnDefinitions="275,4,*">
+      <TreeView Name="Tree" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}">
         <TreeView.ItemTemplate>
           <TreeDataTemplate x:DataType="local:Group" ItemsSource="{Binding Children}">
-            <StackPanel Orientation="Horizontal" Spacing="10" Margin="2,4">
-              <TextBlock Text="{Binding Name}" />
-              <TextBlock Text="{Binding Keys.Count}" Opacity="0.65" />
-              <TextBlock Classes="dirty" IsVisible="{Binding IsDirty}" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="2,4,8,4">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Grid.Column="1" Classes="dirty" IsVisible="{Binding IsDirty}" Margin="4,0" />
+              <TextBlock Grid.Column="2" Text="{Binding Keys.Count}" Opacity="0.65" Margin="6,0,0,0"
+                         ToolTip.Tip="Strings in this view" />
+              <TextBlock Grid.Column="3" Classes="changeCount" Foreground="{DynamicResource NewBrush}"
+                         Text="{Binding NewCount, StringFormat='+{0}'}" IsVisible="{Binding !!NewCount}"
+                         ToolTip.Tip="New strings since the last commit" />
+              <TextBlock Grid.Column="4" Classes="changeCount" Foreground="{DynamicResource ModifiedBrush}"
+                         Text="{Binding ChangedCount, StringFormat='~{0}'}" IsVisible="{Binding !!ChangedCount}"
+                         ToolTip.Tip="Changed wording since the last commit" />
+              <TextBlock Grid.Column="5" Classes="changeCount" Foreground="{DynamicResource DeletedBrush}"
+                         Text="{Binding DeletedCount, StringFormat='−{0}'}" IsVisible="{Binding !!DeletedCount}"
+                         ToolTip.Tip="Deleted strings since the last commit" />
+            </Grid>
           </TreeDataTemplate>
         </TreeView.ItemTemplate>
       </TreeView>
@@ -94,6 +110,8 @@
         </ListBox>
         <TextBlock Grid.Row="1" Text="No wording changes since the last commit."
                    IsVisible="{Binding NoChanges, FallbackValue=False}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        <TextBlock Grid.Row="1" Text="Only deleted strings match this view."
+                   IsVisible="{Binding OnlyDeletions, FallbackValue=False}" VerticalAlignment="Center" HorizontalAlignment="Center" />
         <GridSplitter Grid.Row="2" ResizeDirection="Rows" />
         <Grid Grid.Row="3" Margin="14,10" RowDefinitions="Auto,*,Auto,60" RowSpacing="7"
               IsEnabled="{Binding HasSelection, FallbackValue=False}">

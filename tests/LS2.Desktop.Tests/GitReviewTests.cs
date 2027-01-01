@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using LS2.Core;
@@ -20,7 +21,13 @@ public class GitReviewTests
         var browser = (CatalogueBrowser)window.DataContext!;
         var toggle = window.FindControl<CheckBox>("ChangesOnly")!;
         await WaitFor(() => toggle.IsEnabled);
+        var root = browser.Groups.Single();
+        Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((1, 1, 1)));
+        var lesson = root.Children.First().Children.Single();
+        Assert.That((lesson.NewCount, lesson.ChangedCount, lesson.DeletedCount), Is.EqualTo((1, 0, 1)));
         toggle.IsChecked = true;
+        root = browser.Groups.Single();
+        Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((1, 1, 1)));
         Assert.That(browser.Rows.Select(r => r.Key), Is.EqualTo(new[] { "wizard.worker_lesson.retry", "inventory.full" }));
         Assert.That(browser.Rows.First().IsNew, Is.True);
         Assert.That(browser.Groups[0].Keys.Count, Is.EqualTo(2));
@@ -32,10 +39,12 @@ public class GitReviewTests
         var wording = window.FindControl<TextBox>("Wording")!;
         wording.Text = previous.Text;
         Assert.That(browser.Rows.Single().IsNew, Is.True);
+        Assert.That(browser.Groups.Single().ChangedCount, Is.Zero);
         Assert.That(browser.SelectedRow, Is.Null);
         Assert.That(browser.Session.IsDirty, Is.True);
         browser.ApplyHistory(false);
         Assert.That(browser.SelectedRow!.Key, Is.EqualTo("inventory.full"));
+        Assert.That(browser.Groups.Single().ChangedCount, Is.EqualTo(1));
         Assert.That(browser.Session.IsDirty, Is.False);
         browser.Query = "retry";
         Assert.That(browser.Rows.Count, Is.EqualTo(1));
@@ -56,6 +65,7 @@ public class GitReviewTests
         await browser.RefreshHeadAsync();
         browser.SelectedRow!.Description = "Description change";
         Assert.That(browser.SelectedRow.IsModified, Is.False);
+        Assert.That(browser.Groups.Single().ChangedCount, Is.Zero);
         var original = browser.SelectedRow.Text;
         browser.SelectedRow.Text = "New greeting";
         Assert.That(browser.SelectedRow.PreviousText, Is.EqualTo(original));
@@ -70,11 +80,98 @@ public class GitReviewTests
         Assert.That(browser.Synchronize(save: true), Is.True);
         Assert.That(browser.Rows.Single().IsDirty, Is.False);
         Assert.That(browser.Rows.Single().IsModified, Is.True);
+        Assert.That(browser.Groups.Single().ChangedCount, Is.EqualTo(1));
         browser.SelectedRow!.Text = original;
         Assert.That(browser.NoChanges, Is.True);
         Assert.That(browser.Session.IsDirty, Is.True);
         browser.ChangesOnly = false;
         Assert.That(browser.Rows.Count, Is.EqualTo(5));
+    }
+
+    [AvaloniaTest]
+    public async Task DeletedBranchesRemainVisibleUntilCommitted()
+    {
+        using var repo = new GitFixture();
+        repo.Commit();
+        var browser = new CatalogueBrowser(new EditSession(CatalogueFile.Open(repo.CataloguePath)));
+        await browser.RefreshHeadAsync();
+        var json = JsonNode.Parse(File.ReadAllText(repo.CataloguePath))!;
+        json["strings"]!["wizard"]!.AsObject().Remove("worker_lesson");
+        File.WriteAllText(repo.CataloguePath, json.ToJsonString());
+        Assert.That(browser.Synchronize(), Is.True);
+
+        var root = browser.Groups.Single();
+        var wizard = root.Children.Single(g => g.Name == "wizard");
+        Assert.That(root.DeletedCount, Is.EqualTo(2));
+        Assert.That(wizard.DeletedCount, Is.EqualTo(2));
+        Assert.That(wizard.Children.Single().DeletedCount, Is.EqualTo(2));
+        Assert.That(root.Keys.Count, Is.EqualTo(3));
+        Assert.That(browser.OnlyDeletions, Is.False);
+        browser.SelectedGroup = wizard.Children.Single();
+        Assert.That(browser.OnlyDeletions, Is.True);
+        Assert.That(browser.Rows, Is.Empty);
+
+        browser.ChangesOnly = true;
+        Assert.That(browser.NoChanges, Is.False);
+        Assert.That(browser.OnlyDeletions, Is.True);
+        Assert.That(browser.Groups.Single().DeletedCount, Is.EqualTo(2));
+        Assert.That(browser.SelectedRow, Is.Null);
+        repo.Commit();
+        await browser.RefreshHeadAsync();
+        Assert.That(browser.NoChanges, Is.True);
+        Assert.That(browser.OnlyDeletions, Is.False);
+        Assert.That(browser.Groups.Single().Children, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task CountsFollowWordingAndBaselineChangesWithTheSameKeys()
+    {
+        using var repo = new GitFixture();
+        var browser = new CatalogueBrowser(new EditSession(CatalogueFile.Open(repo.CataloguePath)));
+        var root = browser.Groups.Single();
+        await browser.RefreshHeadAsync();
+        Assert.That(root.NewCount, Is.EqualTo(5));
+        Assert.That(root.Children.First().NewCount, Is.EqualTo(3));
+        repo.Commit();
+        await browser.RefreshHeadAsync();
+        Assert.That(root.NewCount, Is.Zero);
+
+        var row = browser.Rows.Single(r => r.Key == "wizard.worker_lesson.try_again");
+        var lesson = root.Children.First().Children.Single();
+        row.Description = "Note";
+        Assert.That(root.ChangedCount, Is.Zero);
+        row.Text = "Try";
+        row.Text = "Try again";
+        Assert.That(root.ChangedCount, Is.EqualTo(1));
+        Assert.That(lesson.ChangedCount, Is.EqualTo(1));
+        Assert.That(root.Children.Last().ChangedCount, Is.Zero);
+        row.Text = row.PreviousText!;
+        Assert.That(lesson.ChangedCount, Is.Zero);
+
+        File.WriteAllText(repo.CataloguePath, File.ReadAllText(repo.CataloguePath).Replace("No room", "No space"));
+        Assert.That(browser.Synchronize(), Is.True);
+        Assert.That(root.ChangedCount, Is.EqualTo(1));
+        Assert.That(root.Children.Last().ChangedCount, Is.EqualTo(1));
+        repo.Commit();
+        await browser.RefreshHeadAsync();
+        Assert.That(root.ChangedCount, Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task DeletedKeyWithAConflictingDraftCountsOnce()
+    {
+        using var repo = new GitFixture();
+        repo.Commit();
+        var browser = new CatalogueBrowser(new EditSession(CatalogueFile.Open(repo.CataloguePath)));
+        await browser.RefreshHeadAsync();
+        browser.Rows.Last().Text = "Unsaved wording";
+        var json = JsonNode.Parse(File.ReadAllText(repo.CataloguePath))!;
+        json["strings"]!["inventory"]!.AsObject().Remove("full");
+        File.WriteAllText(repo.CataloguePath, json.ToJsonString());
+        Assert.That(browser.Synchronize(), Is.False);
+        var root = browser.Groups.Single();
+        Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((0, 0, 1)));
+        Assert.That(browser.Rows.Last().Text, Is.EqualTo("Unsaved wording"));
     }
 
     [AvaloniaTest]
@@ -91,6 +188,8 @@ public class GitReviewTests
         Assert.That(browser.GitHint, Does.Contain("unavailable"));
         browser.SelectedRow!.Text = "Updated wording";
         Assert.That(browser.CanSave, Is.True);
+        var root = browser.Groups.Single();
+        Assert.That((root.NewCount, root.ChangedCount, root.DeletedCount), Is.EqualTo((0, 0, 0)));
     }
 
     private static async Task WaitFor(Func<bool> condition)
