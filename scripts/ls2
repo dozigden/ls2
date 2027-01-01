@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -eq 0 ] && [ -f strings/en-GB.json ]; then
+    set -- strings/en-GB.json
+fi
+
+case "${1-}" in
+    validate|generate) project=LS2.Cli ;;
+    *)                 project=LS2.Desktop ;;
+esac
+
+exec dotnet run --project "$HOME/projects/ls2/src/$project/$project.csproj" \
+    --configuration Release --no-launch-profile -- "$@"
